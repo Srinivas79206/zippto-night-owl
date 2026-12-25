@@ -1,0 +1,277 @@
+--------------
+-- q1. After cleaning, we have 316,981 delivered orders across all 16 weeks.
+--------------
+
+Query OK, 0 rows affected
+
+--------------
+select count(*) as delivered_orders
+from orders_clean
+where status = 'DELIVERED'
+--------------
+
++------------------+
+| delivered_orders |
++------------------+
+|           316981 |
++------------------+
+1 row in set
+
+--------------
+-- q2. Since launch, Bengaluru leads with about Rs 3.21 crore in net GMV, followed by Mumbai (2.92), Gurugram (1.70) and Hyderabad (1.68).
+--------------
+
+Query OK, 0 rows affected
+
+--------------
+select o.city, sum(o.gmv + coalesce(r.gmv, 0)) as net_gmv
+from orders_clean o
+left join orders_clean r
+  on r.order_id = concat(o.order_id, '-R') and r.status = 'REFUNDED'
+where o.status = 'DELIVERED' and o.created_at >= '2026-09-28'
+group by o.city
+order by net_gmv desc
+--------------
+
++-----------+-------------+
+| city      | net_gmv     |
++-----------+-------------+
+| Bengaluru | 32123771.74 |
+| Mumbai    | 29164027.49 |
+| Gurugram  | 17017372.66 |
+| Hyderabad | 16815852.52 |
++-----------+-------------+
+4 rows in set
+
+--------------
+-- q3. About 16.89% of orders since launch were placed at night.
+--------------
+
+Query OK, 0 rows affected
+
+--------------
+select round(100 * avg(period = 'night'), 2) as night_share_pct
+from orders_clean
+where status = 'DELIVERED' and created_at >= '2026-09-28'
+--------------
+
++-----------------+
+| night_share_pct |
++-----------------+
+|           16.89 |
++-----------------+
+1 row in set
+
+--------------
+-- q4. A night order averages Rs 475.08, which is about Rs 100 less than a day order at Rs 575.30.
+--------------
+
+Query OK, 0 rows affected
+
+--------------
+select period, round(avg(gmv), 2) as aov
+from orders_clean
+where status = 'DELIVERED' and created_at >= '2026-09-28'
+group by period
+--------------
+
++--------+--------+
+| period | aov    |
++--------+--------+
+| day    | 575.30 |
+| night  | 475.08 |
++--------+--------+
+2 rows in set
+
+--------------
+-- q5. Night deliveries are on time 80.31% of the time, compared with 66.58% during the day.
+--------------
+
+Query OK, 0 rows affected
+
+--------------
+select period, round(100 * avg(delivered_time <= promised_time), 2) as on_time_pct
+from orders_clean
+where status = 'DELIVERED' and created_at >= '2026-09-28'
+group by period
+--------------
+
++--------+-------------+
+| period | on_time_pct |
++--------+-------------+
+| day    |       66.58 |
+| night  |       80.31 |
++--------+-------------+
+2 rows in set
+
+--------------
+-- q6. We lose Rs 21.52 on each night order, while each day order earns Rs 97.17.
+--------------
+
+Query OK, 0 rows affected
+
+--------------
+with s as (
+    select o.customer_id, o.city, o.period,
+           0.22 * (o.gmv - o.discount) + o.delivery_fee
+           - c.rider_cost_per_order - 7 as cm
+    from orders_clean o
+    join cost_rider_by_hour c on c.hour = hour(o.created_at)
+    where o.status = 'DELIVERED' and o.created_at >= '2026-09-28'
+)
+select period,
+       round((sum(cm) - if(period = 'night', 16 * 56 * 2300, 0)) / count(*), 2) as cm_per_order
+from s
+group by period
+--------------
+
++--------+--------------+
+| period | cm_per_order |
++--------+--------------+
+| day    |        97.17 |
+| night  |       -21.52 |
++--------+--------------+
+2 rows in set
+
+--------------
+-- q7. Hyderabad is the worst city at night, losing Rs 52.14 on every night order.
+--------------
+
+Query OK, 0 rows affected
+
+--------------
+with s as (
+    select o.customer_id, o.city, o.period,
+           0.22 * (o.gmv - o.discount) + o.delivery_fee
+           - c.rider_cost_per_order - 7 as cm
+    from orders_clean o
+    join cost_rider_by_hour c on c.hour = hour(o.created_at)
+    where o.status = 'DELIVERED' and o.created_at >= '2026-09-28'
+)
+select city,
+       round((sum(cm) - 4 * 56 * 2300) / count(*), 2) as night_cm_per_order
+from s
+where period = 'night'
+group by city
+order by night_cm_per_order
+--------------
+
++-----------+--------------------+
+| city      | night_cm_per_order |
++-----------+--------------------+
+| Hyderabad |             -52.14 |
+| Gurugram  |             -50.65 |
+| Mumbai    |              -9.41 |
+| Bengaluru |              -1.77 |
++-----------+--------------------+
+4 rows in set
+
+--------------
+-- q8. Of the customers who ordered at night, 85.72% came back and did it at least twice.
+--------------
+
+Query OK, 0 rows affected
+
+--------------
+select round(100 * avg(n >= 2), 2) as repeat_pct
+from (
+    select customer_id, count(*) as n
+    from orders_clean
+    where status = 'DELIVERED' and period = 'night' and created_at >= '2026-09-28'
+    group by customer_id
+) t
+--------------
+
++------------+
+| repeat_pct |
++------------+
+|      85.72 |
++------------+
+1 row in set
+
+--------------
+-- q9. Refunds are higher at night, at 2.72% of GMV against 1.81% in the day.
+--------------
+
+Query OK, 0 rows affected
+
+--------------
+select o.period,
+       round(100 * -sum(coalesce(r.gmv, 0)) / sum(o.gmv), 2) as refund_pct
+from orders_clean o
+left join orders_clean r
+  on r.order_id = concat(o.order_id, '-R') and r.status = 'REFUNDED'
+where o.status = 'DELIVERED' and o.created_at >= '2026-09-28'
+group by o.period
+--------------
+
++--------+------------+
+| period | refund_pct |
++--------+------------+
+| day    |       1.81 |
+| night  |       2.72 |
++--------+------------+
+2 rows in set
+
+--------------
+-- q10. I removed 3,702 duplicate order rows.
+--------------
+
+Query OK, 0 rows affected
+
+--------------
+select count(*) - count(distinct order_id) as duplicate_rows
+from orders
+--------------
+
++----------------+
+| duplicate_rows |
++----------------+
+|           3702 |
++----------------+
+1 row in set
+
+--------------
+-- q11. 102,224 raw rows were stamped in UTC, all of them from the legacy POS system.
+--------------
+
+Query OK, 0 rows affected
+
+--------------
+select count(*) as utc_rows
+from orders
+where source_system = 'legacy_pos'
+--------------
+
++----------+
+| utc_rows |
++----------+
+|   102224 |
++----------+
+1 row in set
+
+--------------
+-- q12. Free delivery users placed 0.747 night orders each against 0.650 for control, a lift of 14.85%.
+--------------
+
+Query OK, 0 rows affected
+
+--------------
+select e.experiment_group,
+       count(o.order_id) / count(distinct e.customer_id) as night_orders_per_user
+from experiment_assignment e
+left join orders_clean o
+  on o.customer_id = e.customer_id and o.status = 'DELIVERED'
+ and o.period = 'night' and o.created_at >= '2026-09-28'
+group by e.experiment_group
+--------------
+
++------------------+-----------------------+
+| experiment_group | night_orders_per_user |
++------------------+-----------------------+
+| control          |                0.6501 |
+| free_delivery    |                0.7467 |
++------------------+-----------------------+
+2 rows in set
+
+Bye
