@@ -49,3 +49,7 @@ A night order **earns ₹48.71** before store costs and **loses ₹21.52** after
 3. `bash run.sh`
 
 This drops and recreates the `zippto_night_owl` database, then reruns the SQL and the Python notebook. The MySQL notebook needs a connection string in the `ZIPPTO_DB` environment variable.
+
+Cleaned 340k raw grocery orders, answered the 12 questions in MySQL, cross-checked in Python, built a Data Studio dashboard and added all 3 bonuses.
+Finding: a night order earns ₹48.71 before store costs but loses ₹21.52 after; free delivery's night-order lift faded by week 8.
+Next: end free night delivery, and test fewer night stores in Hyderabad and Gurugram for four weeks.
